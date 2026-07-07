@@ -1,0 +1,74 @@
+{
+  "name": "agencia-agent-platform",
+  "version": "1.0.0",
+  "description": "Dashboard desktop pour creer, estimer et deployer des agents IA e-commerce.",
+  "author": "AgencIA",
+  "private": true,
+  "main": "electron/main.cjs",
+  "productName": "AgencIA",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently \"vite --host 0.0.0.0\" \"node --watch server/index.js\"",
+    "desktop": "npm run build && electron .",
+    "build": "vite build",
+    "start": "node server/index.js",
+    "check": "npm run build",
+    "dist:win": "npm run build && electron-builder --win nsis --x64"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.56.0",
+    "@supabase/supabase-js": "^2.50.2",
+    "cors": "^2.8.5",
+    "dotenv": "^16.5.0",
+    "express": "^4.21.2",
+    "helmet": "^8.0.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8",
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "vite": "^6.0.5"
+  },
+  "build": {
+    "appId": "com.agencia.agentplatform",
+    "productName": "AgencIA",
+    "artifactName": "AgencIA-Setup-${version}.${ext}",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "server/**/*",
+      "public/**/*",
+      "electron/**/*",
+      "package.json",
+      "schema.sql",
+      "README.md"
+    ],
+    "asar": true,
+    "npmRebuild": false,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "AgencIA"
+    }
+  }
+}
