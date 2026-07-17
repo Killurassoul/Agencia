@@ -142,6 +142,44 @@ h1 {
   margin-bottom: 18px;
 }
 
+.pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.pricing-card {
+  display: grid;
+  justify-items: start;
+  text-align: left;
+  gap: 6px;
+  background: #ffffff;
+  border-color: #dbe3ef;
+  min-height: 118px;
+}
+
+.pricing-card.active {
+  background: #ecfdf3;
+  border-color: #16a34a;
+  color: #065f46;
+}
+
+.pricing-card span {
+  font-size: 14px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.pricing-card strong {
+  font-size: 22px;
+}
+
+.pricing-card small {
+  color: #667085;
+}
+
 .insight-card {
   padding: 18px;
 }
@@ -272,6 +310,19 @@ textarea {
   margin-bottom: 10px;
 }
 
+.source-row {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 0.6fr 0.8fr;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.channel-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
 button {
   display: inline-flex;
   align-items: center;
@@ -385,6 +436,14 @@ button:disabled {
   margin-bottom: 14px;
 }
 
+.checkout-button {
+  width: 100%;
+  margin-top: 12px;
+  background: #16a34a;
+  border-color: #16a34a;
+  color: #ffffff;
+}
+
 .tester {
   display: grid;
   gap: 10px;
@@ -456,8 +515,11 @@ code {
   }
 
   .metrics,
+  .pricing-grid,
   .grid-two,
   .faq-row,
+  .source-row,
+  .channel-options,
   .estimator,
   .model-table,
   .mini-stats {

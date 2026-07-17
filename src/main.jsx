@@ -4,6 +4,7 @@ import {
   Bot,
   CheckCircle2,
   Copy,
+  CreditCard,
   DollarSign,
   Gauge,
   LineChart,
@@ -22,10 +23,16 @@ const starterFaq = [
 ];
 
 const agentTypeLabels = {
-  faq: "FAQ economique",
-  sales: "Vente e-commerce",
-  premium: "Conseiller premium",
-  volume: "Gros volume low-cost"
+  faq_economique: "FAQ economique",
+  conseiller_premium: "Conseiller premium",
+  gros_volume: "Gros volume"
+};
+
+const sourceTypeLabels = {
+  manual: "Saisie manuelle",
+  csv: "CSV produits/services",
+  shopify: "Shopify",
+  google_sheet: "Google Sheet"
 };
 
 function money(value) {
@@ -62,6 +69,7 @@ function App() {
   const [config, setConfig] = useState(null);
   const [dashboard, setDashboard] = useState(null);
   const [models, setModels] = useState([]);
+  const [commercialPlans, setCommercialPlans] = useState([]);
   const [agents, setAgents] = useState([]);
   const [activeAgent, setActiveAgent] = useState(null);
   const [estimate, setEstimate] = useState(null);
@@ -70,10 +78,12 @@ function App() {
   const [previewReply, setPreviewReply] = useState("");
   const [form, setForm] = useState({
     name: "",
+    sector: "",
     shopifyUrl: "",
     shopifyToken: "",
     plan: "Essentiel",
-    agentType: "sales",
+    billingPlan: "starter",
+    agentType: "conseiller_premium",
     agentName: "Mia",
     agentTone: "Chaleureux",
     language: "Francais",
@@ -82,26 +92,41 @@ function App() {
     messagesPerConversation: 8,
     aiModel: "",
     domain: "",
+    channels: ["web_widget"],
+    widgetConfig: {
+      color: "#2563eb",
+      logoUrl: "",
+      position: "bottom-right",
+      title: "Besoin d'aide ?"
+    },
+    sourceType: "manual",
+    csvText: "nom,description,prix,disponibilite,categorie\nProduit exemple,Description courte,29,available,general",
+    manualItems: [
+      { nom: "Produit exemple", description: "Description courte", prix: "29", disponibilite: "available", categorie: "general" }
+    ],
+    googleSheetUrl: "",
     faq: starterFaq
   });
 
   const widgetSnippet = useMemo(() => {
     if (!activeAgent) return "";
     const base = config?.domain || window.location.origin;
-    return `<script src="${base}/widget.js" data-agent-id="${activeAgent.id}" async></script>`;
+    return `<script src="${base}/widget/${activeAgent.id}.js" async></script>`;
   }, [activeAgent, config]);
 
   async function refresh() {
-    const [configData, dashboardData, agentData, modelData] = await Promise.all([
+    const [configData, dashboardData, agentData, modelData, planData] = await Promise.all([
       api("/api/config"),
       api("/api/dashboard"),
       api("/api/agents"),
-      api("/api/models")
+      api("/api/models"),
+      api("/api/commercial-plans")
     ]);
     setConfig(configData);
     setDashboard(dashboardData);
     setAgents(agentData);
     setModels(modelData.models);
+    setCommercialPlans(planData);
     setActiveAgent((current) => current || agentData[0] || null);
   }
 
@@ -115,6 +140,73 @@ function App() {
 
   function updateForm(patch) {
     setForm((current) => ({ ...current, ...patch }));
+  }
+
+  function toggleChannel(channel) {
+    setForm((current) => ({
+      ...current,
+      channels: current.channels.includes(channel)
+        ? current.channels.filter((item) => item !== channel)
+        : [...current.channels, channel]
+    }));
+  }
+
+  function updateWidgetConfig(patch) {
+    setForm((current) => ({ ...current, widgetConfig: { ...current.widgetConfig, ...patch } }));
+  }
+
+  function updateManualItem(index, key, value) {
+    setForm((current) => ({
+      ...current,
+      manualItems: current.manualItems.map((item, itemIndex) =>
+        itemIndex === index ? { ...item, [key]: value } : item
+      )
+    }));
+  }
+
+  function addManualItem() {
+    setForm((current) => ({
+      ...current,
+      manualItems: [
+        ...current.manualItems,
+        { nom: "", description: "", prix: "", disponibilite: "available", categorie: "general" }
+      ]
+    }));
+  }
+
+  function buildKnowledgeSources(currentForm) {
+    if (currentForm.sourceType === "manual") {
+      return [
+        {
+          type: "manual",
+          name: "Catalogue manuel",
+          items: currentForm.manualItems.filter((item) => item.nom.trim())
+        }
+      ];
+    }
+
+    if (currentForm.sourceType === "csv") {
+      return [{ type: "csv", name: "Import CSV", config: { csvText: currentForm.csvText } }];
+    }
+
+    if (currentForm.sourceType === "google_sheet") {
+      return [
+        {
+          type: "google_sheet",
+          name: "Google Sheet",
+          config: { url: currentForm.googleSheetUrl },
+          items: currentForm.manualItems.filter((item) => item.nom.trim())
+        }
+      ];
+    }
+
+    return [
+      {
+        type: "shopify",
+        name: "Shopify",
+        config: { shopifyUrl: currentForm.shopifyUrl, shopifyToken: currentForm.shopifyToken }
+      }
+    ];
   }
 
   function updateFaq(index, key, value) {
@@ -150,6 +242,8 @@ function App() {
         method: "POST",
         body: JSON.stringify({
           ...form,
+          knowledgeSources: buildKnowledgeSources(form),
+          channels: form.channels.length ? form.channels : ["web_widget"],
           aiModel: form.aiModel || latestEstimate.recommended.key,
           faq: form.faq.filter((item) => item.question.trim() && item.answer.trim())
         })
@@ -188,6 +282,25 @@ function App() {
     setStatus("Code widget copie.");
   }
 
+  async function startCheckout(planId = activeAgent?.billingPlan || form.billingPlan) {
+    if (!activeAgent) {
+      setStatus("Creez d'abord un agent avant d'ouvrir le paiement.");
+      return;
+    }
+
+    try {
+      const result = await api("/api/billing/checkout", {
+        method: "POST",
+        body: JSON.stringify({ clientId: activeAgent.id, planId })
+      });
+      setStatus(result.simulated ? result.message : "Redirection vers Stripe Checkout...");
+      if (result.url) window.open(result.url, "_blank", "noopener,noreferrer");
+      await refresh();
+    } catch (error) {
+      setStatus(error.message);
+    }
+  }
+
   const selectedOption = estimate?.selected;
   const recommendedOption = estimate?.recommended;
 
@@ -207,24 +320,39 @@ function App() {
       <section className="metrics finance">
         <article>
           <span>Argent qui rentre</span>
-          <strong>{money(dashboard?.mrrUsd)}</strong>
-          <small>MRR clients</small>
+          <strong>{money(dashboard?.business?.commercialMrrUsd ?? dashboard?.mrrUsd)}</strong>
+          <small>MRR vendu</small>
+        </article>
+        <article>
+          <span>ARR potentiel</span>
+          <strong>{money(dashboard?.business?.arrUsd)}</strong>
+          <small>MRR x 12</small>
         </article>
         <article>
           <span>Cout IA prevu</span>
           <strong>{money(dashboard?.estimatedMonthlyApiCostUsd)}</strong>
-          <small>Budget mensuel estime</small>
-        </article>
-        <article>
-          <span>Cout IA reel</span>
-          <strong>{money(dashboard?.apiCostUsd)}</strong>
-          <small>Consomme en base</small>
+          <small>Argent qui sort</small>
         </article>
         <article>
           <span>Marge prevue</span>
           <strong>{percent(dashboard?.projectedMarginPercent)}</strong>
           <small>{money(dashboard?.projectedGrossProfitUsd)} / mois</small>
         </article>
+      </section>
+
+      <section className="pricing-grid">
+        {commercialPlans.map((plan) => (
+          <button
+            type="button"
+            className={form.billingPlan === plan.id ? "pricing-card active" : "pricing-card"}
+            key={plan.id}
+            onClick={() => updateForm({ billingPlan: plan.id, monthlyPriceUsd: plan.priceUsd })}
+          >
+            <span>{plan.name}</span>
+            <strong>{money(plan.priceUsd)} / mois</strong>
+            <small>{plan.includedConversations.toLocaleString("fr-FR")} conversations incluses · Setup {money(plan.setupFeeUsd)}</small>
+          </button>
+        ))}
       </section>
 
       <section className="insight-grid">
@@ -243,17 +371,26 @@ function App() {
         <div className="insight-card">
           <div className="section-title">
             <Gauge size={20} />
-            <h2>Operateurs IA</h2>
+            <h2>Sources et canaux</h2>
           </div>
           <div className="provider-list">
-            {(dashboard?.providerBreakdown || []).map((item) => (
-              <div key={item.provider}>
-                <span>{item.provider}</span>
-                <strong>{item.agents} agent(s)</strong>
-                <small>{money(item.estimatedMonthlyCostUsd)} prevu</small>
+            {(dashboard?.sourceBreakdown || []).map((item) => (
+              <div key={`source-${item.type}`}>
+                <span>{sourceTypeLabels[item.type] || item.type}</span>
+                <strong>{item.active} active(s)</strong>
+                <small>Source de donnees</small>
               </div>
             ))}
-            {!(dashboard?.providerBreakdown || []).length && <p className="helper">Aucun agent cree pour le moment.</p>}
+            {(dashboard?.channelBreakdown || []).map((item) => (
+              <div key={`channel-${item.type}`}>
+                <span>{item.type === "web_widget" ? "Widget web" : "WhatsApp"}</span>
+                <strong>{item.active} actif(s)</strong>
+                <small>Canal client</small>
+              </div>
+            ))}
+            {!(dashboard?.sourceBreakdown || []).length && !(dashboard?.channelBreakdown || []).length && (
+              <p className="helper">Aucune source ou canal actif pour le moment.</p>
+            )}
           </div>
         </div>
       </section>
@@ -349,19 +486,101 @@ function App() {
           )}
 
           <label>
-            Nom de la boutique
-            <input value={form.name} onChange={(e) => updateForm({ name: e.target.value })} placeholder="Ex: Maison Luma" required />
+            Nom de l'entreprise
+            <input value={form.name} onChange={(e) => updateForm({ name: e.target.value })} placeholder="Ex: Maison Luma, Cabinet Diop, Restaurant Soleil" required />
           </label>
 
           <label>
-            URL Shopify
-            <input value={form.shopifyUrl} onChange={(e) => updateForm({ shopifyUrl: e.target.value })} placeholder="https://boutique.myshopify.com" required />
+            Secteur
+            <input value={form.sector} onChange={(e) => updateForm({ sector: e.target.value })} placeholder="Ex: mode, cosmetique, immobilier, restauration, formation" />
           </label>
 
           <label>
-            Token Shopify Admin, optionnel au debut
-            <input value={form.shopifyToken} onChange={(e) => updateForm({ shopifyToken: e.target.value })} placeholder="shpat_..." />
+            Source de donnees produits/services
+            <select value={form.sourceType} onChange={(e) => updateForm({ sourceType: e.target.value })}>
+              {Object.entries(sourceTypeLabels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
+            </select>
           </label>
+
+          {form.sourceType === "manual" && (
+            <div className="faq-block">
+              <h3>Produits ou services</h3>
+              {form.manualItems.map((item, index) => (
+                <div className="source-row" key={index}>
+                  <input value={item.nom} onChange={(e) => updateManualItem(index, "nom", e.target.value)} placeholder="Nom" />
+                  <input value={item.description} onChange={(e) => updateManualItem(index, "description", e.target.value)} placeholder="Description" />
+                  <input value={item.prix} onChange={(e) => updateManualItem(index, "prix", e.target.value)} placeholder="Prix" />
+                  <input value={item.disponibilite} onChange={(e) => updateManualItem(index, "disponibilite", e.target.value)} placeholder="Disponibilite" />
+                </div>
+              ))}
+              <button type="button" onClick={addManualItem}>Ajouter un produit/service</button>
+            </div>
+          )}
+
+          {form.sourceType === "csv" && (
+            <label>
+              CSV produits/services
+              <textarea value={form.csvText} onChange={(e) => updateForm({ csvText: e.target.value })} />
+            </label>
+          )}
+
+          {form.sourceType === "shopify" && (
+            <div className="grid-two">
+              <label>
+                URL Shopify
+                <input value={form.shopifyUrl} onChange={(e) => updateForm({ shopifyUrl: e.target.value })} placeholder="https://boutique.myshopify.com" />
+              </label>
+              <label>
+                Token Shopify Admin
+                <input value={form.shopifyToken} onChange={(e) => updateForm({ shopifyToken: e.target.value })} placeholder="shpat_..." />
+              </label>
+            </div>
+          )}
+
+          {form.sourceType === "google_sheet" && (
+            <label>
+              URL Google Sheet
+              <input value={form.googleSheetUrl} onChange={(e) => updateForm({ googleSheetUrl: e.target.value })} placeholder="https://docs.google.com/spreadsheets/..." />
+            </label>
+          )}
+
+          <div className="faq-block">
+            <h3>Canaux de deploiement</h3>
+            <div className="channel-options">
+              <button type="button" className={form.channels.includes("web_widget") ? "model-option active" : "model-option"} onClick={() => toggleChannel("web_widget")}>
+                <span>Widget web</span>
+                <small>Script JS pour tout site</small>
+              </button>
+              <button type="button" className={form.channels.includes("whatsapp") ? "model-option active" : "model-option"} onClick={() => toggleChannel("whatsapp")}>
+                <span>WhatsApp</span>
+                <small>Business API existante</small>
+              </button>
+            </div>
+          </div>
+
+          {form.channels.includes("web_widget") && (
+            <div className="grid-two">
+              <label>
+                Couleur widget
+                <input type="color" value={form.widgetConfig.color} onChange={(e) => updateWidgetConfig({ color: e.target.value })} />
+              </label>
+              <label>
+                Position
+                <select value={form.widgetConfig.position} onChange={(e) => updateWidgetConfig({ position: e.target.value })}>
+                  <option value="bottom-right">Bas droite</option>
+                  <option value="bottom-left">Bas gauche</option>
+                </select>
+              </label>
+              <label>
+                Titre widget
+                <input value={form.widgetConfig.title} onChange={(e) => updateWidgetConfig({ title: e.target.value })} />
+              </label>
+              <label>
+                Logo URL optionnel
+                <input value={form.widgetConfig.logoUrl} onChange={(e) => updateWidgetConfig({ logoUrl: e.target.value })} placeholder="https://..." />
+              </label>
+            </div>
+          )}
 
           <div className="grid-two">
             <label>
@@ -427,6 +646,8 @@ function App() {
           <div className="mini-stats">
             <Stat icon={<Wallet size={18} />} label="Agents" value={dashboard?.activeAgents ?? 0} />
             <Stat icon={<PiggyBank size={18} />} label="Profit prevu" value={money(dashboard?.projectedGrossProfitUsd)} />
+            <Stat icon={<CreditCard size={18} />} label="Actifs" value={dashboard?.business?.activeSubscriptions ?? 0} />
+            <Stat icon={<Sparkles size={18} />} label="Essais" value={dashboard?.business?.trialingAgents ?? 0} />
           </div>
 
           <label>
@@ -443,7 +664,13 @@ function App() {
             <div className="agent-budget">
               <span>{activeAgent.aiProvider || "IA"} - {activeAgent.aiModel || "modele non defini"}</span>
               <strong>{money(activeAgent.estimatedMonthlyCostUsd)} / mois estime</strong>
-              <small>{money(activeAgent.mrrUsd)} facture au client</small>
+              <small>
+                Plan {activeAgent.billingPlan} · statut {activeAgent.subscriptionStatus} · {(activeAgent.sources || []).map((source) => sourceTypeLabels[source.type] || source.type).join(", ") || "aucune source"} · {(activeAgent.channels || []).map((channel) => channel.type === "web_widget" ? "Widget" : "WhatsApp").join(", ") || "aucun canal"}
+              </small>
+              <button type="button" className="checkout-button" onClick={() => startCheckout(activeAgent.billingPlan)}>
+                <CreditCard size={16} />
+                Activer abonnement
+              </button>
             </div>
           )}
 

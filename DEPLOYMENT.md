@@ -41,9 +41,13 @@ SUPABASE_SERVICE_ROLE_KEY=...
 OPENAI_API_KEY=...
 ADMIN_API_KEY=...
 DEFAULT_AI_MODEL=openai-gpt-4.1-mini
+APP_URL=https://ton-domaine.up.railway.app
+STRIPE_SECRET_KEY=...
+STRIPE_WEBHOOK_SECRET=...
 ```
 
 Vous pouvez remplacer `OPENAI_API_KEY` par `ANTHROPIC_API_KEY` ou `GEMINI_API_KEY`.
+Stripe est optionnel pour tester, mais necessaire pour vendre des abonnements reels.
 
 ## 5. Verification
 
@@ -70,3 +74,22 @@ Apres creation d'un agent, copiez le snippet genere:
 ```html
 <script src="https://ton-domaine.up.railway.app/widget.js" data-agent-id="AGENT_ID" async></script>
 ```
+
+Le nouveau format recommande est:
+
+```html
+<script src="https://ton-domaine.up.railway.app/widget/AGENT_ID.js" async></script>
+```
+
+## 8. Stripe
+
+1. Creez un compte Stripe.
+2. Copiez `STRIPE_SECRET_KEY` dans Railway.
+3. Creez un webhook vers:
+
+```text
+https://ton-domaine.up.railway.app/api/billing/webhook
+```
+
+4. Ecoutez au minimum `checkout.session.completed`.
+5. Copiez le signing secret dans `STRIPE_WEBHOOK_SECRET`.
