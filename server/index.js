@@ -15,6 +15,11 @@ import {
   publicLimiter,
   globalApiLimiter
 } from "./ratelimit.js";
+import {
+  loginLimiter,
+  signAdminToken,
+  apiAuthMiddleware
+} from "./auth.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
@@ -445,26 +450,7 @@ function estimateCost(payload) {
   };
 }
 
-function requireAdmin(req, res, next) {
-  if (
-    !process.env.ADMIN_API_KEY ||
-    req.path === "/config" ||
-    req.path === "/chat" ||
-    req.path === "/commercial-plans" ||
-    req.path === "/prospects"
-  ) {
-    next();
-    return;
-  }
-
-  const token = req.header("x-admin-key");
-  if (token !== process.env.ADMIN_API_KEY) {
-    res.status(401).json({ ok: false, message: "Cle admin invalide." });
-    return;
-  }
-
-  next();
-}
+// requireAdmin remplacé par apiAuthMiddleware dans server/auth.js
 
 async function listClients() {
   if (!supabase) {
@@ -1412,9 +1398,28 @@ app.get("/health", (req, res) => {
   });
 });
 
+// ─── Authentification admin ───────────────────────────────────────────────────
 // Filet de sécurité global sur toutes les routes /api
 app.use("/api", globalApiLimiter);
-app.use("/api", requireAdmin);
+// Auth JWT : routes publiques listées dans auth.js, tout le reste est protégé
+app.use("/api", apiAuthMiddleware);
+
+// Endpoint de login admin (public, mais anti brute-force)
+app.post("/api/admin/login", loginLimiter, (req, res) => {
+  const { key } = req.body || {};
+  const adminKey = process.env.ADMIN_API_KEY || "";
+
+  if (!adminKey) {
+    // Pas de clé configurée → on retourne un token de dev sans vérification
+    return res.json({ ok: true, data: { token: signAdminToken(), dev: true } });
+  }
+
+  if (!key || key !== adminKey) {
+    return res.status(401).json({ ok: false, message: "Clé admin incorrecte." });
+  }
+
+  res.json({ ok: true, data: { token: signAdminToken() } });
+});
 
 app.get("/api/config", (req, res) => {
   res.json({

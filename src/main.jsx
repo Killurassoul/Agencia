@@ -43,25 +43,49 @@ function percent(value) {
   return `${Math.round(value || 0)}%`;
 }
 
+// ─── Auth token en mémoire (jamais en localStorage — vulnérable au XSS) ───────
+// Le token est perdu au rechargement de page → l'utilisateur resaisit sa clé.
+// Durée de vie côté serveur : 1 heure.
+let _adminToken = null;
+
+function getAdminToken() { return _adminToken; }
+function setAdminToken(t) { _adminToken = t; }
+function clearAdminToken() { _adminToken = null; }
+
+async function login(key) {
+  const res = await fetch("/api/admin/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ key })
+  });
+  const json = await res.json();
+  if (!res.ok || !json.ok) throw new Error(json.message || "Clé incorrecte.");
+  setAdminToken(json.data.token);
+  return json.data.token;
+}
+
 async function api(path, options = {}) {
-  const adminKey = localStorage.getItem("agencia_admin_key");
-  const response = await fetch(path, {
+  const token = getAdminToken();
+  const res = await fetch(path, {
     headers: {
       "Content-Type": "application/json",
-      ...(adminKey ? { "x-admin-key": adminKey } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(options.headers || {})
     },
     ...options
   });
-  const json = await response.json();
-  if (response.status === 401) {
-    const key = window.prompt("Cle admin Railway requise");
-    if (key) {
-      localStorage.setItem("agencia_admin_key", key);
-      return api(path, options);
-    }
+  const json = await res.json();
+
+  // Token expiré ou absent → demander la clé, obtenir un nouveau token, rejouer
+  if (res.status === 401) {
+    clearAdminToken();
+    const key = window.prompt("Clé admin requise (votre ADMIN_API_KEY Railway)");
+    if (!key) throw new Error("Authentification annulée.");
+    await login(key);
+    return api(path, options); // rejouer la requête avec le nouveau token
   }
-  if (!response.ok || !json.ok) throw new Error(json.message || "Erreur inconnue");
+
+  if (!res.ok || !json.ok) throw new Error(json.message || "Erreur inconnue");
   return json.data ?? json;
 }
 
