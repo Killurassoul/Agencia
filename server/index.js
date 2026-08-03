@@ -20,6 +20,7 @@ import {
   signAdminToken,
   apiAuthMiddleware
 } from "./auth.js";
+import { encrypt, encryptSourceConfig, decryptSourceConfig } from "./crypto.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
@@ -716,8 +717,10 @@ function parseCsvProducts(csvText = "") {
 }
 
 async function fetchShopifyProducts(source) {
-  const shopifyUrl = source.config?.shopifyUrl || source.config?.shopify_url;
-  const token = source.config?.shopifyToken || source.config?.shopify_token;
+  // Déchiffrer les tokens sensibles avant utilisation
+  const safeConfig = decryptSourceConfig(source.config || {});
+  const shopifyUrl = safeConfig?.shopifyUrl || safeConfig?.shopify_url;
+  const token = safeConfig?.shopifyToken || safeConfig?.shopify_token;
 
   if (!shopifyUrl || !token) return [];
 
@@ -768,11 +771,12 @@ async function resolveKnowledgeSourceProducts(source) {
 async function createKnowledgeSource(clientId, source) {
   const sourceName = source.name || `${source.type} source`;
   const products = await resolveKnowledgeSourceProducts(source);
-  const config = {
+  // Chiffrer les tokens sensibles avant persistance (Shopify token, etc.)
+  const config = encryptSourceConfig({
     ...source.config,
     items: source.type === "manual" || source.type === "google_sheet" ? products : source.config?.items,
     csvText: source.type === "csv" ? source.config?.csvText : undefined
-  };
+  });
 
   if (!supabase) {
     const row = {
