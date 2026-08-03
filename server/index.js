@@ -9,6 +9,12 @@ import { z } from "zod";
 import Anthropic from "@anthropic-ai/sdk";
 import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
+import {
+  chatIpLimiter,
+  chatAgentLimiter,
+  publicLimiter,
+  globalApiLimiter
+} from "./ratelimit.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
@@ -1406,6 +1412,8 @@ app.get("/health", (req, res) => {
   });
 });
 
+// Filet de sécurité global sur toutes les routes /api
+app.use("/api", globalApiLimiter);
 app.use("/api", requireAdmin);
 
 app.get("/api/config", (req, res) => {
@@ -1448,7 +1456,7 @@ app.post("/api/billing/checkout", async (req, res, next) => {
   }
 });
 
-app.post("/api/prospects", async (req, res, next) => {
+app.post("/api/prospects", publicLimiter, async (req, res, next) => {
   try {
     const payload = prospectSchema.parse(req.body);
     res.status(201).json({ ok: true, data: await createProspect(payload) });
@@ -1514,7 +1522,7 @@ app.post("/api/agents", async (req, res, next) => {
   }
 });
 
-app.post("/api/chat", async (req, res, next) => {
+app.post("/api/chat", chatIpLimiter, chatAgentLimiter, async (req, res, next) => {
   try {
     const payload = chatSchema.parse(req.body);
     const client = await getClient(payload.clientId);
@@ -1613,7 +1621,7 @@ function renderWidgetScript(agentId, serverConfig = {}) {
 `;
 }
 
-app.get("/widget/:agentId.js", async (req, res, next) => {
+app.get("/widget/:agentId.js", publicLimiter, async (req, res, next) => {
   try {
     const channels = await listChannels(req.params.agentId);
     const widget = channels.find((channel) => channel.type === "web_widget");
