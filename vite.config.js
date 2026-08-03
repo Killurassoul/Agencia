@@ -14,5 +14,11 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true
+  },
+  test: {
+    // Vitest — tests côté serveur uniquement (Node, pas de DOM)
+    environment: "node",
+    include: ["tests/**/*.test.js"],
+    coverage: { reporter: ["text"] }
   }
 });
